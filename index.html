@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SJKC 报告批量生成系统 (含学术成绩双模板版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        
+        body {
+            /* 系统界面恢复使用现代无衬线字体 */
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #f1f5f9;
+        }
+
+        @media print {
+            body {
+                background: white !important;
+                color: black !important;
+                margin: 0;
+                padding: 0;
+            }
+            .no-print { display: none !important; }
+            .a4-page {
+                width: 210mm !important;
+                height: 297mm !important;
+                padding: 10mm 15mm !important;
+                margin: 0 !important;
+                border: none !important;
+                box-shadow: none !important;
+                background: white !important;
+                page-break-after: always !important;
+                position: relative;
+                box-sizing: border-box;
+            }
+            .a4-page:last-child { page-break-after: auto !important; }
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+        }
+
+        @page { size: A4 portrait; margin: 0; }
+
+        .a4-page {
+            /* 仅报告页面遇到中文时调用楷体 */
+            font-family: 'Inter', 'Kaiti', 'KaiTi', '楷体', 'STKaiti', 'BiauKai', serif;
+            width: 210mm;
+            min-height: 297mm;
+            padding: 10mm 15mm;
+            box-sizing: border-box;
+            background: white;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            margin: 0 auto 30px auto;
+            position: relative;
+        }
+
+        .report-table th, .report-table td { border: 1px solid #1e293b; }
+        
+        /* 单色打印优化与环保省墨模式 */
+        .print-mono {
+            filter: grayscale(100%);
+        }
+        
+        /* 单色模式下自动将深色背景转为浅灰，节省碳粉 */
+        .print-mono .bg-indigo-900, .print-mono .bg-purple-900 {
+            background-color: #e2e8f0 !important; 
+            color: #0f172a !important; 
+            border-color: #94a3b8 !important; 
+        }
+
+        /* 极致省墨：去除所有斑马纹、表格表头及次级模块的底色，使其变透明/无色 */
+        .print-mono .bg-slate-50,
+        .print-mono .bg-slate-100,
+        .print-mono .bg-slate-200,
+        .print-mono .bg-slate-50\/50 {
+            background-color: transparent !important;
+        }
+        
+        /* 将成绩和状态等带颜色的字强制转为纯黑，提高打印清晰度 */
+        .print-mono .text-indigo-900, 
+        .print-mono .text-indigo-700, 
+        .print-mono .text-emerald-600, 
+        .print-mono .text-blue-600,
+        .print-mono .text-amber-500,
+        .print-mono .text-red-600 {
+            color: #000000 !important;
+        }
+
+        /* 中央透明校徽水印 */
+        .watermark-bg {
+            position: relative;
+            z-index: 0;
+        }
+        .watermark-bg::before {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 70%;
+            height: 70%;
+            background-image: url('https://raw.githubusercontent.com/chengyang365/ClassMovementLog/refs/heads/main/logo.png');
+            background-repeat: no-repeat;
+            background-position: center;
+            background-size: contain;
+            opacity: 0.05; /* 透明度极低，防伪且不挡字 */
+            z-index: -1;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="text-slate-800 pb-12 min-h-screen flex flex-col">
+
+    <!-- 顶栏 -->
+    <header class="bg-indigo-900 text-white shadow-lg py-4 px-6 mb-6 no-print sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <img src="https://raw.githubusercontent.com/chengyang365/ClassMovementLog/refs/heads/main/logo.png" alt="School Logo" class="h-10 w-10 bg-white rounded-full p-0.5 object-contain">
+                <div>
+                    <h1 class="text-xl md:text-2xl font-bold tracking-wide flex items-center gap-2">
+                        班级报告批量生成系统 <span class="text-xs bg-indigo-500 px-2 py-0.5 rounded text-indigo-100 ml-2">BMI/SEGAK 双引擎</span>
+                        <span class="text-[10px] bg-purple-500 px-2 py-0.5 rounded-full border border-purple-300 shadow-sm animate-pulse">✨ AI Powered</span>
+                    </h1>
+                    <p class="text-xs text-indigo-200 mt-1">自动适配：低年级(16列) | 高年级(44列) | 楷体优化 | 单色打印模式</p>
+                </div>
+            </div>
+            <div class="flex gap-3">
+                <button onclick="generateReports()" class="bg-indigo-500 hover:bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 text-sm">
+                    1. 生成/刷新
+                </button>
+                <button onclick="toggleMono()" id="btn-mono" class="bg-slate-600 hover:bg-slate-700 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 text-sm flex items-center gap-1.5 border border-slate-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
+                    单色模式: 关
+                </button>
+                <button onclick="window.print()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition duration-150 flex items-center gap-2 text-sm">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                    2. 批量打印 (PDF)
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 w-full grid grid-cols-1 xl:grid-cols-12 gap-8 flex-grow">
+        
+        <!-- 左侧：设置区 -->
+        <section class="xl:col-span-4 bg-white p-5 rounded-xl shadow-md no-print h-fit xl:sticky top-24 border border-slate-200">
+            <h2 class="text-lg font-bold border-b-2 border-indigo-100 pb-2 mb-4 text-indigo-900 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd" /></svg>
+                班主任专属设定
+            </h2>
+
+            <div class="space-y-3 mb-4">
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-500 mb-1 uppercase">报告周期 (Penggal)</label>
+                    <input type="text" id="global-term" value="2026年第一学期 PENGGAL 1 TAHUN 2026" class="w-full border border-slate-300 rounded p-1.5 text-sm text-center">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="flex gap-2 col-span-2">
+                        <div class="w-1/3">
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1 uppercase">班级</label>
+                            <input type="text" id="global-kelas" value="3A" class="w-full border border-slate-300 rounded p-1.5 text-sm font-bold text-center text-indigo-900">
+                        </div>
+                        <div class="w-1/3">
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1 uppercase">级任老师 (中文)</label>
+                            <input type="text" id="global-guru-cn" value="张政扬师" class="w-full border border-slate-300 rounded p-1.5 text-sm text-center">
+                        </div>
+                        <div class="w-1/3">
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1 uppercase">级任老师 (马来文)</label>
+                            <input type="text" id="global-guru-my" value="CIKGU CHONG CHENG YANG" class="w-full border border-slate-300 rounded p-1.5 text-[10px] font-semibold text-center uppercase tracking-tight">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ✨ Gemini AI 智能助手 -->
+            <div class="mb-4 bg-gradient-to-br from-purple-50 to-indigo-50 p-3.5 rounded-xl border border-purple-200 shadow-sm">
+                <h2 class="text-sm font-bold text-purple-900 mb-1.5 flex items-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.381z" clip-rule="evenodd" />
+                    </svg>
+                    Gemini AI 智能评语助手
+                </h2>
+                <p class="text-[11px] text-purple-700 mb-3 leading-tight">自动分析每位学生的<span class="font-bold">成绩、出勤、课外活动</span>等数据，为您量身定制专业评语，直接填入Excel末列！</p>
+                
+                <div class="flex gap-2 mb-3">
+                    <select id="ai-tone" class="text-xs border border-purple-300 rounded p-1.5 flex-grow text-purple-900 bg-white font-medium focus:outline-none focus:ring-1 focus:ring-purple-500">
+                        <option value="温和鼓励为主，多发现孩子的闪光点">✨ 温和鼓励为主</option>
+                        <option value="客观严谨，指出具体进步方向和不足">📏 客观严谨指出不足</option>
+                        <option value="幽默风趣，像朋友一样亲切自然">😊 幽默亲切风格</option>
+                    </select>
+                </div>
+                
+                <button onclick="generateAIComments()" id="btn-ai-generate" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-lg shadow transition duration-200 text-xs flex justify-center items-center gap-2">
+                    ✨ 一键智能生成全班评语
+                </button>
+                <div id="ai-loading" class="hidden mt-2 flex flex-col items-center justify-center">
+                    <svg class="animate-spin h-5 w-5 text-purple-600 mb-1" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span class="text-[10px] font-bold text-purple-600 animate-pulse">Gemini 正在飞速撰写中 (可能需要10-20秒)...</span>
+                </div>
+                <div id="ai-error" class="hidden mt-2 text-[10px] text-red-600 font-semibold text-center"></div>
+            </div>
+
+            <!-- 年级阶段选择器 -->
+            <div class="mb-4 bg-indigo-50 p-2.5 rounded-lg border border-indigo-200">
+                <label class="block text-xs font-bold text-indigo-900 mb-2">📌 选择报告模板 (自适应模块)</label>
+                <div class="flex gap-4 text-sm">
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" name="tahap" value="1" checked onchange="toggleTahap()" class="w-4 h-4 text-indigo-600 focus:ring-indigo-500">
+                        <span class="font-semibold text-slate-700">低年级 1-3年级 (16列)</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" name="tahap" value="2" onchange="toggleTahap()" class="w-4 h-4 text-indigo-600 focus:ring-indigo-500">
+                        <span class="font-semibold text-slate-700">高年级 4-6年级 (44列)</span>
+                    </label>
+                </div>
+            </div>
+
+            <h2 class="text-base font-bold pb-1 mb-2 text-indigo-900 flex items-center gap-2">
+                粘贴学生数据 (按照下方顺序)
+            </h2>
+            
+            <!-- Tahap 1 的提示词 (16列) -->
+            <div id="instr-tahap1" class="bg-slate-50 border border-slate-200 p-2 rounded mb-3 text-[10px] text-slate-700 grid grid-cols-2 gap-y-1 gap-x-2">
+                <div class="col-span-2 font-bold text-indigo-700 bg-indigo-100 px-1">基本信息 & 体测 (无学术/课外活动)</div>
+                <div>1-2. 中/英文名</div><div>3-4. 学号/身份证号码</div>
+                <div>5-6. 身高(m)/体重(kg)</div><div>7-8. BMI值/Status</div>
+                <div>9-11. 出席/总数/率</div><div>12. 操行</div>
+                <div>13-15. 荣誉榜 1-3</div><div class="text-emerald-700 font-semibold">16. 教师评语</div>
+            </div>
+
+            <!-- Tahap 2 的提示词 (44列) -->
+            <div id="instr-tahap2" class="hidden bg-slate-50 border border-slate-200 p-2 rounded mb-3 text-[10px] text-slate-700 grid grid-cols-4 gap-y-1 gap-x-1">
+                <!-- 基本 -->
+                <div class="col-span-4 font-bold text-indigo-700 bg-indigo-100 px-1">A. 基本信息 & SEGAK体测</div>
+                <div class="col-span-2">1-2. 中英文名</div><div class="col-span-2">3-4. 学号/身份证号码</div>
+                <div class="col-span-2">5-6. 身高(m) / 体重(kg)</div><div class="col-span-2">7-8. BMI值 / Status</div>
+                <div class="col-span-2">9. Status Kecergasan</div><div class="col-span-2">10-12. 出席/总天数/率(%)</div>
+                <div class="col-span-4">13. 操行</div>
+                <!-- 成绩 -->
+                <div class="col-span-4 font-bold text-indigo-700 bg-indigo-100 px-1 mt-1">B. 12科成绩 (每科含：分数, 等级) </div>
+                <div>14-15 华文</div><div>16-17 国文</div><div>18-19 英文</div><div>20-21 数学</div>
+                <div>22-23 科学</div><div>24-25 历史</div><div>26-27 道德</div><div>28-29 伊斯兰教</div>
+                <div>30-31 RBT</div><div>32-33 体育</div><div>34-35 美术</div><div>36-37 音乐</div>
+                <!-- 课外与评语 -->
+                <div class="col-span-4 font-bold text-indigo-700 bg-indigo-100 px-1 mt-1">C. 课外活动 / 荣誉 / 评语</div>
+                <div class="col-span-2">38. 制服团体</div><div class="col-span-2">39. 学会</div>
+                <div class="col-span-2">40. 运动球类</div><div class="col-span-2">41-43. 荣誉榜 1, 2, 3</div>
+                <div class="col-span-4 text-emerald-700 font-semibold">44. 教师评语</div>
+            </div>
+
+            <textarea id="excel-data" class="w-full h-40 border border-slate-300 rounded-md p-2 text-[11px] font-mono whitespace-pre overflow-auto focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none shadow-inner" placeholder="在此粘贴 Excel 成绩/评语数据..."></textarea>
+            
+            <button onclick="generateReports()" class="w-full mt-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-4 rounded-lg shadow-md transition duration-200">
+                生成全班报告
+            </button>
+
+            <!-- 隐藏测试数据 -->
+            <div id="default-data-1" class="hidden">林子轩	LIM ZI XUAN	26001	160101-10-1234	1.32	28.5	16.3	正常 Normal	97	98	98.98%	A	2026年校内运动会（钓圈圈）：亚军	英文拼字比赛优秀奖		
+张欣仪	CHONG XIN YI	26002	160202-14-5678	1.28	25.0	15.2	正常 Normal	90	98	91.8%	B	班级美术比赛特优奖			</div>
+            
+            <div id="default-data-2" class="hidden">陈家豪	TAN JIA HAO	24001	140303-10-1122	1.40	35.2	18.0	超重 Berlebihan Berat	Cergas	98	98	100%	A	85	A	78	B	88	A	92	A	85	A	90	A	80	B	-	-	85	A	75	B	82	A	88	A	红新月会 BSMM	数学学会 Persatuan Matematik	篮球 Bola Keranjang	校内听写比赛冠军	心算比赛安慰奖	数学常识比赛季军	
+李伟杰	LEE WEI JIE	24002	140404-14-3344	1.51	40.5	17.8	正常 Normal	Sederhana Cergas	95	98	96.9%	A	70	B	75	B	80	B	85	A	88	A	78	B	82	A	-	-	90	A	95	A	85	A	88	A	男童军 Pengakap	科学学会 Kelab Sains	足球 Bola Sepak	科学展最佳创意奖			</div>
+        </section>
+
+        <!-- 右侧：报告生成预览区 -->
+        <section class="xl:col-span-8 bg-slate-200/50 p-4 rounded-xl border border-slate-300 overflow-hidden flex flex-col items-center">
+            <div class="w-full flex justify-between items-center mb-4 no-print px-4">
+                <span class="text-sm font-semibold text-slate-700">A4 打印预览区域</span>
+                <span id="report-count" class="text-xs bg-indigo-100 text-indigo-800 px-2 py-1 rounded font-bold border border-indigo-200">
+                    共 0 份报告
+                </span>
+            </div>
+            <!-- 加了默认过度动画，以便在切换单色时比较平滑 -->
+            <div id="reports-container" class="w-full flex flex-col items-center pb-8 max-w-[210mm] transition-all duration-300"></div>
+        </section>
+    </main>
+
+    <script>
+        // API 设置
+        const apiKey = ""; 
+
+        // 带有指数退避机制的 Fetch
+        async function fetchWithRetry(url, options, retries = 5, delay = 1000) {
+            try {
+                const response = await fetch(url, options);
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return await response.json();
+            } catch (error) {
+                if (retries > 0) {
+                    await new Promise(res => setTimeout(res, delay));
+                    return fetchWithRetry(url, options, retries - 1, delay * 2);
+                } else {
+                    throw error;
+                }
+            }
+        }
+
+        // Gemini AI 一键生成评语功能
+        async function generateAIComments() {
+            const rawData = document.getElementById('excel-data').value.trim();
+            if (!rawData) {
+                alert("请先粘贴学生数据！");
+                return;
+            }
+
+            const tahap = document.querySelector('input[name="tahap"]:checked').value;
+            const tone = document.getElementById('ai-tone').value;
+            const commentIndex = tahap === '1' ? 15 : 43; // 低年级评语在索引15(第16列)，高年级在43(第44列)
+
+            const lines = rawData.split('\n');
+            let studentContexts = [];
+            let validLineIndices = [];
+
+            // 提取结构化数据给 AI
+            lines.forEach((line, index) => {
+                const cols = line.split('\t');
+                if (cols.length >= 2 && cols[0].trim() !== '') {
+                    validLineIndices.push(index);
+                    let info = {};
+                    if (tahap === '1') {
+                        info = {
+                            name: cols[0],
+                            attendance: cols[10], // 出勤率
+                            conduct: cols[11],    // 操行
+                            honors: [cols[12], cols[13], cols[14]].filter(Boolean).join('、') || '无'
+                        };
+                    } else {
+                        info = {
+                            name: cols[0],
+                            attendance: cols[11],
+                            conduct: cols[12],
+                            grades: `华文:${cols[14]}, 国文:${cols[16]}, 英文:${cols[18]}, 数学:${cols[20]}, 科学:${cols[22]}, 历史:${cols[24]}`, // 只挑主科
+                            cocurricular: [cols[35], cols[36], cols[37]].filter(c => c && c!=='-').join('、') || '无',
+                            honors: [cols[38], cols[39], cols[40]].filter(Boolean).join('、') || '无'
+                        };
+                    }
+                    studentContexts.push(info);
+                }
+            });
+
+            if (studentContexts.length === 0) return;
+
+            // UI 状态切换
+            document.getElementById('btn-ai-generate').disabled = true;
+            document.getElementById('btn-ai-generate').classList.replace('bg-purple-600', 'bg-purple-400');
+            document.getElementById('ai-loading').classList.remove('hidden');
+            document.getElementById('ai-error').classList.add('hidden');
+
+            const promptText = `你是一位马来西亚华小(SJKC)的资深班主任。请根据以下提供的学生本学期表现数据，为每位学生撰写1到2句精简的中文期末评语。
+要求：
+1. 语气风格：${tone}。
+2. 结合他们的具体数据（如点出他们成绩优异的科目、或针对出席率/操行/课外活动给予肯定）。
+3. 必须返回一个严格的JSON对象，包含一个"comments"数组，数组中元素为每个学生的评语字符串，顺序必须与输入的学生顺序完全一致。
+学生数据：
+${JSON.stringify(studentContexts)}`;
+
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: promptText }] }],
+                systemInstruction: { parts: [{ text: "You are a highly efficient and professional teaching assistant." }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            comments: {
+                                type: "ARRAY",
+                                items: { type: "STRING" }
+                            }
+                        }
+                    }
+                }
+            };
+
+            try {
+                const result = await fetchWithRetry(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const textResp = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!textResp) throw new Error("AI没有返回有效数据。");
+                
+                const jsonResp = JSON.parse(textResp);
+                const generatedComments = jsonResp.comments;
+
+                if (!generatedComments || generatedComments.length !== validLineIndices.length) {
+                    throw new Error("AI生成的评语数量与学生人数不匹配，请重试。");
+                }
+
+                // 将生成的评语写回 textarea
+                let newLines = [...lines];
+                validLineIndices.forEach((lineIdx, i) => {
+                    let cols = newLines[lineIdx].split('\t');
+                    // 补齐列数
+                    while (cols.length <= commentIndex) cols.push("");
+                    cols[commentIndex] = generatedComments[i];
+                    newLines[lineIdx] = cols.join('\t');
+                });
+
+                document.getElementById('excel-data').value = newLines.join('\n');
+                
+                // 触发报表重新生成
+                generateReports();
+
+            } catch (error) {
+                console.error(error);
+                const errBox = document.getElementById('ai-error');
+                errBox.innerText = `生成失败: ${error.message}`;
+                errBox.classList.remove('hidden');
+            } finally {
+                // 恢复 UI 状态
+                document.getElementById('btn-ai-generate').disabled = false;
+                document.getElementById('btn-ai-generate').classList.replace('bg-purple-400', 'bg-purple-600');
+                document.getElementById('ai-loading').classList.add('hidden');
+            }
+        }
+
+        // 单色模式状态
+        let isMono = false;
+
+        function toggleMono() {
+            isMono = !isMono;
+            const container = document.getElementById('reports-container');
+            const btn = document.getElementById('btn-mono');
+            
+            if (isMono) {
+                container.classList.add('print-mono');
+                btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-amber-300" viewBox="0 0 20 20" fill="currentColor"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" /></svg>单色模式: 开`;
+                btn.classList.replace('bg-slate-600', 'bg-slate-800');
+            } else {
+                container.classList.remove('print-mono');
+                btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>单色模式: 关`;
+                btn.classList.replace('bg-slate-800', 'bg-slate-600');
+            }
+        }
+
+        // 切换高低年级模板
+        function toggleTahap() {
+            const tahap = document.querySelector('input[name="tahap"]:checked').value;
+            if (tahap === '1') {
+                document.getElementById('instr-tahap1').classList.remove('hidden');
+                document.getElementById('instr-tahap2').classList.add('hidden');
+                document.getElementById('excel-data').value = document.getElementById('default-data-1').innerText;
+                document.getElementById('global-kelas').value = '3A'; 
+            } else {
+                document.getElementById('instr-tahap1').classList.add('hidden');
+                document.getElementById('instr-tahap2').classList.remove('hidden');
+                document.getElementById('excel-data').value = document.getElementById('default-data-2').innerText;
+                document.getElementById('global-kelas').value = '5B'; 
+            }
+            generateReports();
+        }
+
+        window.onload = function() {
+            toggleTahap(); 
+        };
+
+        function generateReports() {
+            // 学校名称写死
+            const schoolCn = "新廊国民型华文小学";
+            const schoolMy = "SJK (C) LADANG GRISEK";
+            
+            const term = document.getElementById('global-term').value.trim();
+            const guruCn = document.getElementById('global-guru-cn').value.trim();
+            const guruMy = document.getElementById('global-guru-my').value.trim();
+            const kelas = document.getElementById('global-kelas').value.trim(); 
+            const tahap = document.querySelector('input[name="tahap"]:checked').value;
+
+            const rawData = document.getElementById('excel-data').value;
+            const container = document.getElementById('reports-container');
+            container.innerHTML = ''; 
+            const lines = rawData.split('\n');
+            let validCount = 0;
+
+            lines.forEach((line) => {
+                const cols = line.split('\t');
+                if (cols.length >= 2 && cols[0].trim() !== '') {
+                    validCount++;
+                    let data = {};
+                    
+                    if (tahap === '1') {
+                        // 低年级解析 16 列
+                        data = {
+                            nameCn: cols[0] || '', nameMy: cols[1] || '',
+                            idMurid: cols[2] || '-', ic: cols[3] || '-',
+                            tinggi: cols[4] || '-', berat: cols[5] || '-',
+                            bmiVal: cols[6] || '-', bmiStatus: cols[7] || '-',
+                            attDays: cols[8] || '-', totalDays: cols[9] || '-', attRate: cols[10] || '-', conduct: cols[11] || '-',
+                            award1: cols[12] || '', award2: cols[13] || '', award3: cols[14] || '', comment: cols[15] || ''
+                        };
+                    } else {
+                        // 高年级解析 44 列
+                        data = {
+                            nameCn: cols[0] || '', nameMy: cols[1] || '',
+                            idMurid: cols[2] || '-', ic: cols[3] || '-',
+                            tinggi: cols[4] || '-', berat: cols[5] || '-',
+                            bmiVal: cols[6] || '-', bmiStatus: cols[7] || '-',
+                            segakStatus: cols[8] || '-',
+                            attDays: cols[9] || '-', totalDays: cols[10] || '-', attRate: cols[11] || '-', conduct: cols[12] || '-',
+                            
+                            // 12 科成绩
+                            s1_m: cols[13] || '-', s1_g: cols[14] || '-',   // BC
+                            s2_m: cols[15] || '-', s2_g: cols[16] || '-',   // BM
+                            s3_m: cols[17] || '-', s3_g: cols[18] || '-',   // BI
+                            s4_m: cols[19] || '-', s4_g: cols[20] || '-',   // Math
+                            s5_m: cols[21] || '-', s5_g: cols[22] || '-',   // Sains
+                            s6_m: cols[23] || '-', s6_g: cols[24] || '-',   // Sejarah
+                            s7_m: cols[25] || '-', s7_g: cols[26] || '-',   // Moral
+                            s8_m: cols[27] || '-', s8_g: cols[28] || '-',   // Islam
+                            s9_m: cols[29] || '-', s9_g: cols[30] || '-',   // RBT
+                            s10_m: cols[31] || '-', s10_g: cols[32] || '-', // PJPK
+                            s11_m: cols[33] || '-', s11_g: cols[34] || '-', // Seni
+                            s12_m: cols[35] || '-', s12_g: cols[36] || '-', // Muzik
+
+                            // 课外、荣誉、评语
+                            uniform: cols[37] || '-', club: cols[38] || '-', sport: cols[39] || '-',
+                            award1: cols[40] || '', award2: cols[41] || '', award3: cols[42] || '', comment: cols[43] || ''
+                        };
+                    }
+
+                    // 如果评语为空，填入默认提示
+                    const displayComment = data.comment.trim() ? data.comment : "（暂无评语，可在左侧点击“✨一键智能生成”自动填写）";
+
+                    // 渲染高年级成绩行的辅助函数 (处理不及格 F 等级标红和星号)
+                    const renderSubjectRow = (no, subjectName, mark, gred) => {
+                        const isFail = gred.trim().toUpperCase() === 'F';
+                        const markClass = isFail ? 'text-red-600 font-black' : 'text-indigo-900';
+                        const gredClass = isFail ? 'text-red-600 font-black' : '';
+                        const displayGred = isFail ? '*F' : gred;
+                        return `<tr><td class="p-1.5 font-semibold text-slate-700">${no}. ${subjectName}</td><td class="p-1.5 text-center font-bold text-[13px] ${markClass}">${mark}</td><td class="p-1.5 text-center font-bold text-[13px] ${gredClass}">${displayGred}</td></tr>`;
+                    };
+
+                    let middleSectionsHtml = '';
+                    
+                    if (tahap === '1') {
+                        // 低年级
+                        middleSectionsHtml = `
+                            <div class="grid grid-cols-2 gap-4 mb-4 items-stretch">
+                                <!-- 左：B. BMI -->
+                                <div class="flex flex-col h-full">
+                                    <div class="bg-indigo-900 text-white px-3 py-1 text-[13px] font-bold rounded-t border border-indigo-900">
+                                        B. UJIAN BMI 5-9T PERTAMA
+                                    </div>
+                                    <table class="w-full border-collapse text-sm report-table h-full bg-white">
+                                        <tbody>
+                                            <tr>
+                                                <td class="p-2 font-bold bg-slate-100 text-slate-700 w-1/2 leading-tight">体重<br><span class="text-[10px] font-normal">Berat</span></td>
+                                                <td class="p-2 font-semibold text-center">${data.berat} <span class="text-[10px] text-slate-700 font-semibold ml-0.5">kg</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-2 font-bold bg-slate-100 text-slate-700 leading-tight">身高<br><span class="text-[10px] font-normal">Tinggi</span></td>
+                                                <td class="p-2 font-semibold text-center">${data.tinggi} <span class="text-[10px] text-slate-700 font-semibold ml-0.5">m</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-2 font-bold bg-slate-100 text-slate-700 leading-tight">BMI指数<br><span class="text-[10px] font-normal">BMI</span></td>
+                                                <td class="p-2 font-semibold text-center">${data.bmiVal}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-2 font-bold bg-slate-100 text-slate-700 leading-tight">体质状态<br><span class="text-[10px] font-normal">Status BMI</span></td>
+                                                <td class="p-2 font-bold text-center text-slate-800">${data.bmiStatus}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <!-- 右：C. 操行与出席记录 -->
+                                <div class="flex flex-col h-full">
+                                    <div class="bg-indigo-900 text-white px-3 py-1 text-[13px] font-bold rounded-t border border-indigo-900">
+                                        C. 操行与出席记录 / KELAKUAN & KEHADIRAN
+                                    </div>
+                                    <table class="w-full border-collapse text-sm report-table h-full bg-white">
+                                        <tbody>
+                                            <tr>
+                                                <td class="p-2 font-bold bg-slate-100 text-slate-700 w-[55%] leading-tight">出席与总日数<br><span class="text-[10px] font-normal">Hadir / Jumlah Hari</span></td>
+                                                <td class="p-2 font-semibold text-center text-sm">${data.attDays} / ${data.totalDays} <span class="text-[10px] text-slate-700 font-semibold ml-0.5 whitespace-nowrap">天 Hari</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-2 font-bold bg-slate-100 text-slate-700 leading-tight">出席率<br><span class="text-[10px] font-normal">Peratus Kehadiran</span></td>
+                                                <td class="p-2 font-bold text-center text-base text-black">${data.attRate}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-2 font-bold bg-slate-100 text-slate-700 leading-tight">操行<br><span class="text-[10px] font-normal">Kelakuan</span></td>
+                                                <td class="p-2 font-bold text-center text-base text-black">${data.conduct}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- D. 荣誉榜 -->
+                            <div class="mb-4">
+                                <div class="bg-indigo-900 text-white px-3 py-1 text-[13px] font-bold rounded-t border border-indigo-900">
+                                    D. 荣誉榜 / REKOD PENCAPAIAN
+                                </div>
+                                <div class="border border-t-0 border-slate-800 p-2.5 min-h-[70px] bg-white text-[13px] space-y-1.5">
+                                    ${data.award1 ? `<div class="flex items-start gap-2 font-semibold text-slate-800"><span class="text-amber-500">🏆</span> ${data.award1}</div>` : ''}
+                                    ${data.award2 ? `<div class="flex items-start gap-2 font-semibold text-slate-800"><span class="text-amber-500">🏆</span> ${data.award2}</div>` : ''}
+                                    ${data.award3 ? `<div class="flex items-start gap-2 font-semibold text-slate-800"><span class="text-amber-500">🏆</span> ${data.award3}</div>` : ''}
+                                    ${(!data.award1 && !data.award2 && !data.award3) ? `<div class="text-slate-400 text-center italic text-xs mt-3">- 暂无记录 Tiada Rekod -</div>` : ''}
+                                </div>
+                            </div>
+
+                            <!-- E. 教师评语 -->
+                            <div class="flex-grow flex flex-col mb-2">
+                                <div class="bg-indigo-900 text-white px-3 py-1 text-[13px] font-bold rounded-t border border-indigo-900">
+                                    E. 教师评语 / ULASAN GURU KELAS
+                                </div>
+                                <div class="border border-t-0 border-slate-800 p-3 bg-slate-50/50 min-h-[60px] flex-grow text-[14px] leading-relaxed text-slate-800 font-medium ${!data.comment.trim() ? 'text-slate-400 italic text-center' : ''}">
+                                    <p class="${data.comment.trim() ? 'indent-8' : ''}">${displayComment}</p>
+                                </div>
+                            </div>
+                        `;
+                    } else {
+                        // 高年级
+                        middleSectionsHtml = `
+                            <!-- B. 评估成绩 -->
+                            <div class="mb-3">
+                                <div class="bg-indigo-900 text-white px-3 py-1 text-[13px] font-bold rounded-t border border-indigo-900">
+                                    B. 年中评估成绩 / KEPUTUSAN PENTAKSIRAN PERTENGAHAN TAHUN
+                                </div>
+                                <div class="grid grid-cols-2 gap-2 bg-slate-50 border border-t-0 border-slate-800 p-1.5 pb-2">
+                                    <!-- 左侧 6 科 -->
+                                    <table class="w-full border-collapse text-[12px] report-table bg-white">
+                                        <thead>
+                                            <tr class="bg-slate-100">
+                                                <th class="p-1 text-left w-[50%] leading-tight">科目<br><span class="text-[10px] font-normal">Mata Pelajaran</span></th>
+                                                <th class="p-1 text-center w-[25%] leading-tight">分数<br><span class="text-[10px] font-normal">Peratus</span></th>
+                                                <th class="p-1 text-center w-[25%] leading-tight">等级<br><span class="text-[10px] font-normal">Gred</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${renderSubjectRow('1', '华文 Bahasa Cina', data.s1_m, data.s1_g)}
+                                            ${renderSubjectRow('2', '国文 Bahasa Melayu', data.s2_m, data.s2_g)}
+                                            ${renderSubjectRow('3', '英文 Bahasa Inggeris', data.s3_m, data.s3_g)}
+                                            ${renderSubjectRow('4', '数学 Matematik', data.s4_m, data.s4_g)}
+                                            ${renderSubjectRow('5', '科学 Sains', data.s5_m, data.s5_g)}
+                                            ${renderSubjectRow('6', '历史 Sejarah', data.s6_m, data.s6_g)}
+                                        </tbody>
+                                    </table>
+                                    <!-- 右侧 6 科 -->
+                                    <table class="w-full border-collapse text-[12px] report-table bg-white">
+                                        <thead>
+                                            <tr class="bg-slate-100">
+                                                <th class="p-1 text-left w-[50%] leading-tight">科目<br><span class="text-[10px] font-normal">Mata Pelajaran</span></th>
+                                                <th class="p-1 text-center w-[25%] leading-tight">分数<br><span class="text-[10px] font-normal">Peratus</span></th>
+                                                <th class="p-1 text-center w-[25%] leading-tight">等级<br><span class="text-[10px] font-normal">Gred</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${renderSubjectRow('7', '道德教育 P. Moral', data.s7_m, data.s7_g)}
+                                            ${renderSubjectRow('8', '伊斯兰教 P. Islam', data.s8_m, data.s8_g)}
+                                            ${renderSubjectRow('9', '设计与工艺 RBT', data.s9_m, data.s9_g)}
+                                            ${renderSubjectRow('10', '体育健教 PJPK', data.s10_m, data.s10_g)}
+                                            ${renderSubjectRow('11', '美术教育 P. Seni Visual', data.s11_m, data.s11_g)}
+                                            ${renderSubjectRow('12', '音乐教育 P. Muzik', data.s12_m, data.s12_g)}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- C. SEGAK 和 D. 操行与出席记录 -->
+                            <div class="grid grid-cols-2 gap-3 mb-2 items-stretch">
+                                <!-- C. SEGAK -->
+                                <div class="flex flex-col h-full">
+                                    <div class="bg-indigo-900 text-white px-2 py-0.5 text-[12px] font-bold rounded-t border border-indigo-900">
+                                        C. UJIAN SEGAK PERTAMA
+                                    </div>
+                                    <table class="w-full border-collapse text-[12px] report-table h-full bg-white">
+                                        <tbody>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 w-1/4 leading-tight">体重<br><span class="text-[10px] font-normal">Berat</span></td>
+                                                <td class="p-1.5 font-semibold text-center w-1/4">${data.berat} <span class="text-[10px] text-slate-700 font-semibold ml-0.5">kg</span></td>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 w-1/4 leading-tight">BMI指数<br><span class="text-[10px] font-normal">BMI</span></td>
+                                                <td class="p-1.5 font-semibold text-center w-1/4 text-[13px]">${data.bmiVal}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 leading-tight">身高<br><span class="text-[10px] font-normal">Tinggi</span></td>
+                                                <td class="p-1.5 font-semibold text-center">${data.tinggi} <span class="text-[10px] text-slate-700 font-semibold ml-0.5">m</span></td>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 leading-tight">体质状态<br><span class="text-[10px] font-normal">Status</span></td>
+                                                <td class="p-1.5 font-bold text-center text-[11px] leading-tight">${data.bmiStatus}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 text-center leading-tight" colspan="2">体能状态<br><span class="text-[10px] font-normal">Status Kecergasan</span></td>
+                                                <td class="p-1.5 font-bold text-center text-indigo-700 text-[13px]" colspan="2">${data.segakStatus}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <!-- D. 操行与出席记录 -->
+                                <div class="flex flex-col h-full">
+                                    <div class="bg-indigo-900 text-white px-2 py-0.5 text-[12px] font-bold rounded-t border border-indigo-900">
+                                        D. 操行与出席记录 / KELAKUAN & KEHADIRAN
+                                    </div>
+                                    <table class="w-full border-collapse text-[12px] report-table h-full bg-white">
+                                        <tbody>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 w-3/5 leading-tight">出席与总日数<br><span class="text-[10px] font-normal">Hadir / Jumlah Hari</span></td>
+                                                <td class="p-1.5 font-semibold text-center">${data.attDays} / ${data.totalDays} <span class="text-[10px] text-slate-700 font-semibold ml-0.5 whitespace-nowrap">天 Hari</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 leading-tight">出席率<br><span class="text-[10px] font-normal">Peratus</span></td>
+                                                <td class="p-1.5 font-bold text-center text-[14px] text-black">${data.attRate}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 leading-tight">操行<br><span class="text-[10px] font-normal">Kelakuan</span></td>
+                                                <td class="p-1.5 font-bold text-center text-[14px] text-black">${data.conduct}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- E. 课外活动 和 F. 荣誉榜 -->
+                            <div class="grid grid-cols-2 gap-3 mb-2 items-stretch">
+                                <!-- E. 课外活动 -->
+                                <div class="flex flex-col h-full">
+                                    <div class="bg-indigo-900 text-white px-2 py-0.5 text-[12px] font-bold rounded-t border border-indigo-900">
+                                        E. 课外活动 / KO-KURIKULUM
+                                    </div>
+                                    <table class="w-full border-collapse text-[11px] report-table h-full bg-white">
+                                        <tbody>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 w-2/5 leading-tight">制服团体<br><span class="text-[10px] font-normal">Badan Beruniform</span></td>
+                                                <td class="p-1.5 font-semibold text-slate-800 text-center">${data.uniform}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 leading-tight">学会<br><span class="text-[10px] font-normal">Persatuan / Kelab</span></td>
+                                                <td class="p-1.5 font-semibold text-slate-800 text-center">${data.club}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="p-1.5 font-bold bg-slate-100 text-slate-700 leading-tight">运动 / 球类<br><span class="text-[10px] font-normal">Sukan / Permainan</span></td>
+                                                <td class="p-1.5 font-semibold text-slate-800 text-center">${data.sport}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <!-- F. 荣誉榜 -->
+                                <div class="flex flex-col h-full">
+                                    <div class="bg-indigo-900 text-white px-2 py-0.5 text-[12px] font-bold rounded-t border border-indigo-900">
+                                        F. 荣誉榜 / REKOD PENCAPAIAN
+                                    </div>
+                                    <div class="border border-x border-b border-slate-800 p-1.5 min-h-[50px] bg-white text-[11px] space-y-1 flex-grow">
+                                        ${data.award1 ? `<div class="flex items-start gap-1 font-semibold text-slate-800"><span class="text-amber-500">🏆</span> ${data.award1}</div>` : ''}
+                                        ${data.award2 ? `<div class="flex items-start gap-1 font-semibold text-slate-800"><span class="text-amber-500">🏆</span> ${data.award2}</div>` : ''}
+                                        ${data.award3 ? `<div class="flex items-start gap-1 font-semibold text-slate-800"><span class="text-amber-500">🏆</span> ${data.award3}</div>` : ''}
+                                        ${(!data.award1 && !data.award2 && !data.award3) ? `<div class="text-slate-400 text-center italic mt-3">- 暂无记录 Tiada Rekod -</div>` : ''}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- G. 教师评语 -->
+                            <div class="flex-grow flex flex-col mb-1">
+                                <div class="bg-indigo-900 text-white px-2 py-0.5 text-[12px] font-bold rounded-t border border-indigo-900">
+                                    G. 教师评语 / ULASAN GURU KELAS
+                                </div>
+                                <div class="border border-t-0 border-slate-800 p-2.5 bg-slate-50/50 min-h-[50px] flex-grow text-[14px] leading-relaxed text-slate-800 font-medium ${!data.comment.trim() ? 'text-slate-400 italic text-center' : ''}">
+                                    <p class="${data.comment.trim() ? 'indent-6' : ''}">${displayComment}</p>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    // 最终拼装当前学生的整张 A4
+                    const reportHtml = `
+                        <div class="a4-page flex flex-col watermark-bg">
+                            
+                            <!-- 表头 (左侧绝对居中，右侧主体文本) -->
+                            <div class="relative flex items-center border-b-4 border-double border-slate-800 pb-2 mb-3 min-h-[90px]">
+                                <!-- 左侧校徽绝对居中追踪高度 -->
+                                <div class="absolute left-2 top-0 h-full w-1/5 flex items-center justify-start">
+                                    <img src="https://raw.githubusercontent.com/chengyang365/ClassMovementLog/refs/heads/main/logo.png" 
+                                         alt="School Logo" class="h-20 w-auto object-contain max-w-full">
+                                </div>
+                                
+                                <!-- 右侧文本居中 -->
+                                <div class="w-full flex flex-col items-center justify-center pl-[20%] pr-4 text-center">
+                                    <h2 class="text-xl font-bold text-slate-900 tracking-wider">${schoolCn}</h2>
+                                    <h3 class="text-sm font-bold text-slate-700 uppercase tracking-widest mt-0.5">${schoolMy}</h3>
+                                    <div class="mt-1.5 mb-1">
+                                        <h1 class="text-sm font-bold tracking-widest text-slate-900 bg-slate-200 inline-block px-5 py-0.5 rounded-full border border-slate-400">
+                                            学生个人综合报告 PELAPORAN INDIVIDU BERSEPADU
+                                        </h1>
+                                    </div>
+                                    <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                                        ${term}
+                                    </h4>
+                                </div>
+                            </div>
+
+                            <!-- A. 基本资料 (重构: 单行 1/2, 1/4, 1/4) -->
+                            <div class="mb-3 border border-slate-800 bg-white">
+                                <div class="bg-indigo-900 text-white px-3 py-1 text-[13px] font-bold border-b border-slate-800">
+                                    A. 基本资料 / MAKLUMAT PERIBADI
+                                </div>
+                                
+                                <!-- 唯一行：姓名+IC (1/2)，班级 (1/4)，学号 (1/4) -->
+                                <div class="grid grid-cols-4 divide-x divide-slate-800 text-[13px]">
+                                    <!-- 姓名 & IC 1/2 (col-span-2) -->
+                                    <div class="flex items-center px-2 py-1.5 bg-slate-50 hover:bg-white col-span-2">
+                                        <span class="font-bold text-slate-700 w-[20%] leading-tight">学生姓名<br><span class="text-[10px] font-normal">Nama</span></span>
+                                        <div class="w-[80%] pl-2 flex flex-col justify-center">
+                                            <span class="font-bold text-[16px] leading-tight">${data.nameCn} <span class="text-[12px] text-slate-700 uppercase tracking-tight ml-2 font-semibold">${data.nameMy}</span></span>
+                                            <span class="text-[12px] text-slate-700 font-semibold tracking-tight mt-0.5">${data.ic}</span>
+                                        </div>
+                                    </div>
+                                    <!-- 班级 1/4 (col-span-1) -->
+                                    <div class="flex items-center px-2 py-1.5 col-span-1">
+                                        <span class="font-bold text-slate-700 w-[35%] leading-tight">班级<br><span class="text-[10px] font-normal">Kelas</span></span>
+                                        <span class="w-[65%] pl-1 font-bold text-[16px] text-indigo-900">${kelas}</span>
+                                    </div>
+                                    <!-- 学号 1/4 (col-span-1) -->
+                                    <div class="flex items-center px-2 py-1.5 col-span-1">
+                                        <span class="font-bold text-slate-700 w-[35%] leading-tight">学号<br><span class="text-[10px] font-normal">ID Murid</span></span>
+                                        <span class="w-[65%] pl-1 font-semibold text-[15px]">${data.idMurid}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            ${middleSectionsHtml}
+
+                            <!-- 底部签署区 -->
+                            <div class="mt-auto pt-4 pb-1 border-t border-slate-300 border-dashed">
+                                <div class="grid grid-cols-3 gap-8 text-[12px] text-center px-4">
+                                    <div class="flex flex-col h-28">
+                                        <div class="border-b-2 border-slate-500 border-dotted h-12 mb-1.5"></div>
+                                        <div class="font-bold text-slate-800 leading-tight">
+                                            ${guruCn}<br>
+                                            <span class="text-[12px] text-slate-700 uppercase tracking-tight font-semibold">${guruMy}</span><br>
+                                            <span class="text-[10px] font-normal text-slate-600 mt-0.5 inline-block">级任老师 / Guru Kelas</span>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-col h-28">
+                                        <div class="border-b-2 border-slate-500 border-dotted h-12 mb-1.5"></div>
+                                        <div class="font-bold text-slate-800 leading-tight">
+                                            陈维明校长<br>
+                                            <span class="text-[12px] text-slate-700 uppercase tracking-tight font-semibold">TAN WEE BENG</span><br>
+                                            <span class="text-[10px] font-normal text-slate-600 mt-0.5 inline-block">Guru Besar</span>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-col h-28">
+                                        <div class="border-b-2 border-slate-500 border-dotted h-12 mb-1.5"></div>
+                                        <div class="font-bold text-slate-800 leading-tight">
+                                            家长/监护人签名<br>
+                                            <span class="text-[10px] font-normal text-slate-600 mt-0.5 inline-block">Tandatangan Ibu Bapa / Penjaga</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+                    `;
+                    container.innerHTML += reportHtml;
+                }
+            });
+
+            document.getElementById('report-count').innerText = `已为 ${kelas} 班生成 ${validCount} 份报告`;
+            
+            if (validCount === 0) {
+                container.innerHTML = `<div class="text-slate-500 p-10 text-center w-full">未检测到有效数据，请检查复制的内容。</div>`;
+            }
+        }
+    </script>
+</body>
+</html>
